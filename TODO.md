@@ -83,6 +83,6 @@
 - [ ] **第 3 天的 M7.1 走不到**：地震按当天分钟数触发（`timedEvents`，M7.1 配在 20:19），而时间只在"去调查地点"时推进、每次 1 小时，第 3 天现在只有 4 个事件，最多走到 12 点。**M7.1 落在第 3 天的第 13 格**，所以那天得排够 13 格以上的事件它才会真的在流程里弹出来；在那之前这条地震只靠结局后日谈里的新闻兑现，不算漏（见 `design-doc.md` 1.6 / 2.1 节）
 - [ ] **高潮会被提前引爆**：`alkaliWorks` 现在直接写在第 3 天的 `unlockedLocations` 里，前两天就把关键线索收齐的玩家第 1 格就能走进工厂按下抉择，M7.1 根本来不及发生。改成由"地震之后铁门被从里面顶开"那条事件用 `unlocksLocation` 开出来，或给 `e_finale.requires.clues` 加上那条事件产出的线索（两种写法引擎都已支持），见 `design-doc.md` 2.1 节第 3 天那张表
 - [ ] **最后一格的两条路结果相反（待你拍板）**：时间用到 `endMin` 之后，点地图上的加油站直接判 `night_madness`，点顶部菜单"开始剪辑"却一切正常——已实测确认。三个处理方向写在 `design-doc.md` 2.1 节末尾的待定块里，推荐方向 1（把 `pendingDayOver` 的判定挪到 basecamp 分支之后，让回加油站永远是安全动作）
-- [ ] **四个新点位还是空的**：`tavern` / `museum` / `highSchool` 只有坐标和显示名，没有事件挂上去，也不在任何一天的 `unlockedLocations` 里（`hotel`、`theSink` 已有事件；`alkaliWorks` 第 3 天开放，挂着高潮抉择 `e_finale` 和它的兜底事件）
+- [ ] **四个新点位还是空的**：`tavern` / `museum` / `highSchool` / `church` 只有坐标和显示名，没有事件挂上去，也不在任何一天的 `unlockedLocations` 里（`hotel`、`theSink` 已有事件；`alkaliWorks` 第 3 天开放，挂着高潮抉择 `e_finale` 和它的兜底事件）
 - [ ] **制碱公司 / 山谷的情节**：White Lake Alkali Company、White Lake Valley 两个已确认设定还没有任何词条和事件承接
 - [ ] **vlog 评论区文案**：`days.json` 每天的 `vlogComments` 现在是占位示例，正式剧本时按天重写（`alien: true` 那条是"置顶不是我们发的"那种诡异评论，别浪费这个位置）

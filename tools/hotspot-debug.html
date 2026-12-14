@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<!--
+  hotspot-debug.html —— 只读调试页：把 assets/maps/hotspots.json 里的所有地点（含未开放的）
+  用游戏里同一套标记样式画在地图上，右侧列出坐标和解锁来源。
+
+  要用本地静态服务器打开：项目根目录执行 python -m http.server 8080，
+  访问 /tools/hotspot-debug.html。?focus=<id> 打开时高亮某个地点。
+  滚轮缩放、拖拽平移；粉色十字是 x/y 精确落点（游戏里标记整体以它为中心，圆点在上、名字在下）。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>地点调试</title>
+<link rel="stylesheet" href="../engine/ui.css">
+<style>
+  body { margin: 0; overflow: hidden; }
+  #stage { position: absolute; inset: 0; right: 320px; background: #0d0c0b; overflow: hidden; cursor: grab; touch-action: none; }
+  #stage.panning { cursor: grabbing; }
+  .map-content { transform-origin: 0 0; }
+
+  .hotspot { cursor: pointer; }
+  .hotspot.unreachable .hotspot-dot { background: #777; }
+  .hotspot.unreachable .hotspot-label { color: #bbb; font-style: italic; }
+  .hotspot.focus { z-index: 2; }
+  .hotspot.focus .hotspot-dot { outline: 3px solid #ff3b3b; outline-offset: 3px; }
+  .hotspot.focus .hotspot-label { background: #ff3b3b; color: #fff; font-style: normal; }
+
+  .xhair { position: absolute; width: 0; height: 0; pointer-events: none; z-index: 3; }
+  .xhair::before, .xhair::after { content: ""; position: absolute; background: #ff3bd0; }
+  .xhair::before { left: -7px; top: -0.5px; width: 14px; height: 1px; }
+  .xhair::after { left: -0.5px; top: -7px; width: 1px; height: 14px; }
+
+  .scan-pt { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border: 1px solid #fff; background: rgba(110, 220, 110, .75); pointer-events: none; }
+  body.no-xhair .xhair, body:not(.show-scan) .scan-pt { display: none; }
+
+  #panel {
+    position: fixed; top: 0; right: 0; bottom: 0; width: 320px; z-index: 500;
+    overflow-y: auto; padding: 14px; box-sizing: border-box;
+    background: rgba(28, 28, 30, 0.96); border-left: 1px solid rgba(255, 255, 255, 0.12);
+    font-size: 13px; line-height: 1.5;
+  }
+  #panel h3 { margin: 16px 0 8px; font-size: 12px; letter-spacing: .08em; color: #9aa0a6; }
+  #panel h3:first-child { margin-top: 0; }
+  #panel label { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; cursor: pointer; }
+  #summary { color: #9aa0a6; font-size: 12px; }
+  #summary b { color: #ffb84d; }
+
+  .row { padding: 8px 10px; margin-bottom: 6px; border: 1px solid #333; border-radius: 6px; background: #1a1a1a; cursor: pointer; }
+  .row:hover { border-color: #666; }
+  .row.focus { border-color: #ff3b3b; background: #2a1616; }
+  .row-head { display: flex; align-items: baseline; gap: 8px; }
+  .row-head code { color: #8ab4f8; font: 12px ui-monospace, Consolas, monospace; }
+  .row-meta { color: #9aa0a6; font: 11px ui-monospace, Consolas, monospace; }
+  .row-src { margin-top: 3px; font-size: 12px; color: #cfd3d6; }
+  .row-src .warn { color: #ffb84d; }
+  #error { color: #ff6b5b; }
+</style>
+</head>
+<body>
+  <div id="stage">
+    <div class="map-content">
+      <div class="map-image-box">
+        <img class="map-image" alt="">
+      </div>
+    </div>
+  </div>
+
+  <div id="panel">
+    <h3>底图</h3>
+    <label><input type="radio" name="base" value="detailImage" checked> 手绘地图（取点用的这张）</label>
+    <label><input type="radio" name="base" value="mapImage"> 卫星底图（开局看到的这张）</label>
+
+    <h3>显示</h3>
+    <label><input type="checkbox" id="chk-xhair" checked> 精确落点十字</label>
+    <label><input type="checkbox" id="chk-scan"> 扫描点 scanPoints</label>
+
+    <h3>地点</h3>
+    <div id="summary"></div>
+    <div id="error"></div>
+    <div id="list"></div>
+  </div>
+
+<script type="module">
+const stage = document.getElementById('stage');
+const content = stage.querySelector('.map-content');
+const box = stage.querySelector('.map-image-box');
+const img = stage.querySelector('.map-image');
+const listEl = document.getElementById('list');
+
+let mapData = null;
+let focusId = new URLSearchParams(location.search).get('focus');
+const markerEls = new Map();
+const rowEls = new Map();
+
+// 同 map.js 的 layoutImageBox：把盒子摆到 object-fit:contain 的实际渲染矩形上
+function layoutImageBox() {
+  const vw = stage.clientWidth, vh = stage.clientHeight;
+  const nw = img.naturalWidth, nh = img.naturalHeight;
+  if (!vw || !vh || !nw || !nh) return;
+  let bw, bh;
+  if (vw / vh > nw / nh) { bh = vh; bw = vh * (nw / nh); }
+  else { bw = vw; bh = vw * (nh / nw); }
+  box.style.left = `${(vw - bw) / 2}px`;
+  box.style.top = `${(vh - bh) / 2}px`;
+  box.style.width = `${bw}px`;
+  box.style.height = `${bh}px`;
+}
+img.onload = layoutImageBox;
+window.addEventListener('resize', () => { layoutImageBox(); clampPan(); applyTransform(); });
+
+// ---- 缩放 / 平移（同 map.js） ----
+let scale = 1, tx = 0, ty = 0;
+function applyTransform() { content.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`; }
+function clampPan() {
+  const vw = stage.clientWidth, vh = stage.clientHeight;
+  tx = Math.min(0, Math.max(vw - vw * scale, tx));
+  ty = Math.min(0, Math.max(vh - vh * scale, ty));
+}
+stage.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const r = stage.getBoundingClientRect();
+  const cx = e.clientX - r.left, cy = e.clientY - r.top;
+  const px = (cx - tx) / scale, py = (cy - ty) / scale;
+  scale = Math.min(4, Math.max(1, scale + (e.deltaY < 0 ? 0.25 : -0.25)));
+  tx = cx - px * scale; ty = cy - py * scale;
+  clampPan(); applyTransform();
+}, { passive: false });
+
+let drag = null;
+stage.addEventListener('pointerdown', (e) => {
+  const marker = e.target.closest('.hotspot');
+  drag = { x: e.clientX, y: e.clientY, tx, ty, dist: 0, id: marker ? marker.dataset.id : null };
+  stage.setPointerCapture(e.pointerId);
+});
+stage.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  drag.dist = Math.hypot(dx, dy);
+  if (drag.dist > 4) stage.classList.add('panning');
+  tx = drag.tx + dx; ty = drag.ty + dy;
+  clampPan(); applyTransform();
+});
+stage.addEventListener('pointerup', () => {
+  if (drag && drag.dist <= 4 && drag.id) setFocus(drag.id, true);
+  drag = null;
+  stage.classList.remove('panning');
+});
+
+// ---- 数据 ----
+async function fetchJSON(path) {
+  const res = await fetch(path);
+  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+  return res.json();
+}
+
+/** id -> 解锁来源描述列表。来源：每天的 unlockedLocations、事件（含 outcomes 里）的 unlocksLocation、词条的 unlocksLocation。 */
+function collectSources(days, archive) {
+  const sources = {};
+  const add = (id, text) => (sources[id] ||= []).push(text);
+  const walk = (node, owner, day) => {
+    if (Array.isArray(node)) { node.forEach(n => walk(n, owner, day)); return; }
+    if (!node || typeof node !== 'object') return;
+    const id = node.id || owner;
+    for (const loc of node.unlocksLocation || []) add(loc, `第 ${day} 天事件 ${id} 解锁`);
+    for (const v of Object.values(node)) if (v && typeof v === 'object') walk(v, id, day);
+  };
+  for (const [day, d] of Object.entries(days)) {
+    if (!/^\d+$/.test(day)) continue;
+    for (const loc of d.unlockedLocations || []) add(loc, `第 ${day} 天开放`);
+    walk(d.events, null, day);
+  }
+  for (const [key, entry] of Object.entries(archive)) {
+    for (const loc of (entry && entry.unlocksLocation) || []) add(loc, `词条 ${key} 解锁`);
+  }
+  return sources;
+}
+
+function countEvents(days, id) {
+  const parts = [];
+  for (const [day, d] of Object.entries(days)) {
+    if (!/^\d+$/.test(day)) continue;
+    const n = (d.events || []).filter(e => e.loc === id).length;
+    if (n) parts.push(`第 ${day} 天 ${n} 条`);
+  }
+  return parts;
+}
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function setFocus(id, scrollRow) {
+  focusId = focusId === id ? null : id;
+  for (const [hid, m] of markerEls) m.classList.toggle('focus', hid === focusId);
+  for (const [hid, r] of rowEls) r.classList.toggle('focus', hid === focusId);
+  if (scrollRow && focusId) rowEls.get(focusId)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function render(days, archive) {
+  const sources = collectSources(days, archive);
+  let unreachable = 0;
+
+  for (const p of mapData.scanPoints || []) {
+    const sp = el('div', 'scan-pt');
+    sp.style.left = `${p.x}%`; sp.style.top = `${p.y}%`;
+    box.appendChild(sp);
+  }
+
+  for (const h of mapData.hotspots) {
+    const isBase = h.type === 'basecamp';
+    const src = isBase ? ['开局就有（basecamp）'] : (sources[h.id] || []);
+    const reachable = src.length > 0;
+    if (!reachable) unreachable++;
+
+    const marker = el('div', `hotspot hotspot-${h.type}${reachable ? '' : ' unreachable'}`);
+    marker.dataset.id = h.id;
+    marker.style.left = `${h.x}%`; marker.style.top = `${h.y}%`;
+    marker.title = `${h.name} (${h.id})  x ${h.x}  y ${h.y}`;
+    marker.append(el('span', 'hotspot-dot'), el('span', 'hotspot-label', h.name));
+    box.appendChild(marker);
+    markerEls.set(h.id, marker);
+
+    const xh = el('div', 'xhair');
+    xh.style.left = `${h.x}%`; xh.style.top = `${h.y}%`;
+    box.appendChild(xh);
+
+    const row = el('div', 'row');
+    const head = el('div', 'row-head');
+    head.append(el('b', null, h.name), el('code', null, h.id));
+    const meta = el('div', 'row-meta',
+      `x ${h.x} · y ${h.y} · ${h.type} · ink ${h.inkRadius ?? '8.5(默认)'}`);
+    const srcEl = el('div', 'row-src');
+    if (reachable) srcEl.textContent = src.join('；');
+    else srcEl.append(el('span', 'warn', '没有任何开放途径，游戏里看不到'));
+    const evts = countEvents(days, h.id);
+    srcEl.append(el('div', null, `事件：${evts.length ? evts.join('，') : '无'}`));
+    row.append(head, meta, srcEl);
+    row.addEventListener('click', () => setFocus(h.id, false));
+    listEl.appendChild(row);
+    rowEls.set(h.id, row);
+  }
+
+  document.getElementById('summary').innerHTML =
+    `共 ${mapData.hotspots.length} 个地点，<b>${unreachable}</b> 个没有开放途径（灰色斜体）。点地图标记或列表可高亮。`;
+
+  const f = focusId; focusId = null;
+  if (f && markerEls.has(f)) setFocus(f, true);
+}
+
+document.querySelectorAll('input[name="base"]').forEach(r => r.addEventListener('change', () => {
+  img.src = '../' + mapData[r.value];
+}));
+document.getElementById('chk-xhair').addEventListener('change', e => document.body.classList.toggle('no-xhair', !e.target.checked));
+document.getElementById('chk-scan').addEventListener('change', e => document.body.classList.toggle('show-scan', e.target.checked));
+
+try {
+  const [hs, days, archive] = await Promise.all([
+    fetchJSON('../assets/maps/hotspots.json'),
+    fetchJSON('../content/days.json'),
+    fetchJSON('../content/archive.json')
+  ]);
+  mapData = hs;
+  img.src = '../' + mapData.detailImage;
+  render(days, archive);
+} catch (err) {
+  document.getElementById('error').textContent =
+    `读取数据失败：${err.message}（要用本地服务器打开，不能直接双击 file://）`;
+}
+
+applyTransform();
+layoutImageBox();
+</script>
+</body>
+</html>

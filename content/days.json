@@ -155,7 +155,7 @@
         "loc": "library",
         "type": "text",
         "mainline": true,
-        "text": "账本最后一页，那笔[[违约金|contract_penalty]]的收款人栏写着一个名字——翻了翻镇史资料才对上号，那是本地[[看守人|caretaker]]的名字。旁边有人用铅笔补了一句：\"他后来就一直待在[[旧教堂|oldChurch]]，没再出来过。\"",
+        "text": "账本最后一页，那笔[[违约金|contract_penalty]]的收款人栏写着一个名字——翻了翻镇史资料才对上号，那是本地[[看守人|caretaker]]的名字。旁边有人用铅笔补了一句：\"他后来就一直待在[[干湖|dryLake]]那边，没再回来过。\"",
         "clues": ["library_note", "caretaker_note"],
         "unlocksArchive": ["caretaker"],
         "sanityCost": 8
@@ -167,13 +167,13 @@
         "time": 690,
         "type": "diceCheck",
         "mainline": true,
-        "text": "唱诗席后面的地板缝隙里，似乎卡着什么东西……",
+        "text": "干裂的湖床缝隙里，似乎卡着什么东西……",
         "diceThreshold": 12,
         "outcomes": {
           "critFail": { "text": "你的手被什么东西划破，钻心地疼——但那里什么都没有。", "sanityCost": 8 },
-          "fail": { "text": "你只摸到一把冷灰，什么线索都没找到。", "sanityCost": 0 },
+          "fail": { "text": "你只摸到一把盐碱粉末，什么线索都没找到。", "sanityCost": 0 },
           "success": { "text": "指尖碰到一枚[[生锈的胸针|brooch]]，边缘刻着几个已经磨平的字母。", "clue": "brooch", "unlocksArchive": ["brooch"] },
-          "critSuccess": { "text": "[[生锈的胸针|brooch]]背面还留着半张没烧完的字条，字迹依然清晰。", "clue": "brooch_full", "sanityCost": -5, "unlocksArchive": ["brooch"] }
+          "critSuccess": { "text": "[[生锈的胸针|brooch]]背面还粘着半张被盐碱蚀脆的字条，字迹依然清晰。", "clue": "brooch_full", "sanityCost": -5, "unlocksArchive": ["brooch"] }
         }
       }
     ],
@@ -258,7 +258,7 @@
         "title": "查那笔违约金",
         "prompt": "把跟这笔钱有关的素材按时间顺序剪进时间轴，看看它到底指向谁。",
         "timeline": ["library_note", "caretaker_note"],
-        "successText": "剪完之后你们两个都愣住了——账本上那笔违约金的收款人，后来就一直待在旧教堂，没再出来过。",
+        "successText": "剪完之后你们两个都愣住了——账本上那笔违约金的收款人，后来就一直待在干湖那边，没再回来过。",
         "failText": "剪出来的顺序对不上号，感觉哪里漏了一步，还是先去多挖点素材吧。",
         "successTag": "r2_named",
         "failTag": "r2_loose",
